@@ -36,8 +36,39 @@ public final class App implements Poller.Listener {
             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
         } catch (Exception ignored) {
         }
-        Settings.load();
-        SwingUtilities.invokeLater(() -> new App().start());
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> fatal(e));
+        try {
+            Settings.load();
+            Log.add("Java " + System.getProperty("java.version") + ", " + System.getProperty("os.name")
+                    + ", ustawienia: " + Settings.dir());
+        } catch (Throwable e) {
+            fatal(e);
+        }
+        SwingUtilities.invokeLater(() -> {
+            try {
+                new App().start();
+            } catch (Throwable e) {
+                fatal(e);
+            }
+        });
+    }
+
+    /** Każdy nieobsłużony błąd: zapis do dziennika i okno z dokładną treścią (zamiast cichego zamknięcia). */
+    static void fatal(Throwable e) {
+        java.io.StringWriter sw = new java.io.StringWriter();
+        e.printStackTrace(new java.io.PrintWriter(sw));
+        String trace = sw.toString();
+        try {
+            Log.add("BŁĄD KRYTYCZNY: " + trace);
+        } catch (Throwable ignored) {
+        }
+        try {
+            javax.swing.JTextArea ta = new javax.swing.JTextArea(trace, 18, 80);
+            ta.setEditable(false);
+            javax.swing.JOptionPane.showMessageDialog(null, new javax.swing.JScrollPane(ta),
+                    "GlucoLED - błąd", javax.swing.JOptionPane.ERROR_MESSAGE);
+        } catch (Throwable ignored) {
+        }
     }
 
     private void start() {

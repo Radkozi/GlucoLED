@@ -41,6 +41,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Compress-Archive -Path build/dist/GlucoLED -DestinationPath out/gluco-win-portable.zip
           Get-ChildItem out
+      - name: Smoke test
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $p = Start-Process "build/dist/GlucoLED/GlucoLED.exe" -PassThru
+          Start-Sleep 20
+          if ($p.HasExited) { "EXE: PROCES ZAKONCZONY, kod $($p.ExitCode)" } else { "EXE: PROCES DZIALA" }
+          Get-Process | Where-Object { $_.ProcessName -like "*Gluco*" } | Format-Table ProcessName, Id, MainWindowTitle
+          "--- glucoled.log ---"
+          Get-Content "$env:APPDATA\GlucoLED\glucoled.log" -ErrorAction SilentlyContinue
+          Get-Process GlucoLED -ErrorAction SilentlyContinue | Stop-Process -Force
+          "--- java -jar ---"
+          $j = Start-Process "$env:JAVA_HOME\bin\java.exe" -ArgumentList '-jar','build/jar/GlucoLED.jar' `
+               -RedirectStandardError err.txt -RedirectStandardOutput out.txt -PassThru
+          Start-Sleep 15
+          if ($j.HasExited) { "JAVA: ZAKONCZONA, kod $($j.ExitCode)" } else { "JAVA: DZIALA"; Stop-Process $j -Force }
+          Get-Content out.txt, err.txt
+          "--- zawartosc app-image ---"
+          Get-ChildItem -Recurse build/dist/GlucoLED -Depth 1 | Select-Object FullName
+          Get-Content build/dist/GlucoLED/app/GlucoLED.cfg
       - uses: actions/upload-artifact@v4
         with:
           name: gluco-win
