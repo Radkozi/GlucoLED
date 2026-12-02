@@ -35,7 +35,7 @@ final class Settings {
         try (FileInputStream in = new FileInputStream(f)) {
             p.load(in);
         } catch (Exception e) {
-            Log.add("Nie można wczytać ustawień: " + e.getMessage());
+            Log.add(L.t("Nie można wczytać ustawień: ", "Cannot load settings: ") + e.getMessage());
         }
     }
 
@@ -43,7 +43,7 @@ final class Settings {
         try (FileOutputStream out = new FileOutputStream(file())) {
             p.store(out, "GlucoLED");
         } catch (Exception e) {
-            Log.add("Nie można zapisać ustawień: " + e.getMessage());
+            Log.add(L.t("Nie można zapisać ustawień: ", "Cannot save settings: ") + e.getMessage());
         }
     }
 
@@ -77,14 +77,19 @@ final class Settings {
     static String patientName() { return get("patientName", ""); }
 
     static synchronized void setAccount(String email, String pass, String host, String patientId, String patientName) {
+        String pid = patientId == null ? "" : patientId;
+        boolean changed = !email.equalsIgnoreCase(p.getProperty("email", "")) || !pid.equals(p.getProperty("patient", ""));
         p.setProperty("email", email);
         p.setProperty("pass", encrypt(pass));
         p.setProperty("host", host == null ? "" : host);
-        p.setProperty("patient", patientId == null ? "" : patientId);
+        p.setProperty("patient", pid);
         p.setProperty("patientName", patientName == null ? "" : patientName);
-        // nowe konto = nowa historia
-        p.remove("hist");
-        p.remove("l_time");
+        // inne konto/osoba = nowa historia
+        if (changed) {
+            p.remove("hist");
+            p.remove("l_time");
+            ChartData.clear();
+        }
         save();
     }
 
@@ -108,6 +113,18 @@ final class Settings {
 
     static boolean showOff() { return getBool("off", true); }
     static void setShowOff(boolean v) { put("off", Boolean.toString(v)); }
+
+    static String lang() { return get("lang", "pl"); }
+    static void setLang(String v) { put("lang", v); }
+
+    static boolean chart() { return getBool("chart", true); }
+    static void setChart(boolean v) { put("chart", Boolean.toString(v)); }
+
+    static boolean chartLines() { return getBool("chartLines", true); }
+    static void setChartLines(boolean v) { put("chartLines", Boolean.toString(v)); }
+
+    static int chartHours() { return Math.max(1, Math.min(4, getInt("chartH", 3))); }
+    static void setChartHours(int v) { put("chartH", Integer.toString(v)); }
 
     static int winX() { return getInt("x", Integer.MIN_VALUE); }
     static int winY() { return getInt("y", Integer.MIN_VALUE); }
@@ -182,7 +199,7 @@ final class Settings {
             c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, all, 0, 12));
             return new String(c.doFinal(all, 12, all.length - 12), StandardCharsets.UTF_8);
         } catch (Exception e) {
-            Log.add("Nie można odczytać zapisanego hasła (inny użytkownik/komputer?) - podaj je ponownie");
+            Log.add(L.t("Nie można odczytać zapisanego hasła (inny użytkownik/komputer?) - podaj je ponownie", "Cannot read the saved password (different user/computer?) - enter it again"));
             return "";
         }
     }

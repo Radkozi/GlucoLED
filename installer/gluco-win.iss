@@ -1,5 +1,5 @@
 ; Instalator GlucoLED dla Windows (Inno Setup 6). Budowany przez GitHub Actions.
-#define AppVer "1.6.0"
+#define AppVer "1.7.0"
 
 [Setup]
 AppId={{6B1F3C2E-8A4D-4F7E-9C21-5D0A7E3B9F11}
@@ -22,22 +22,33 @@ CloseApplications=yes
 
 [Languages]
 Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+pl.DesktopIcon=Skrót na pulpicie
+en.DesktopIcon=Desktop shortcut
+pl.AutoStart=Uruchamiaj GlucoLED razem z Windows
+en.AutoStart=Start GlucoLED with Windows
+pl.RunApp=Uruchom GlucoLED
+en.RunApp=Launch GlucoLED
+pl.Uninstall=Odinstaluj GlucoLED
+en.Uninstall=Uninstall GlucoLED
 
 [Tasks]
-Name: "desktopicon"; Description: "Skrót na pulpicie"
-Name: "autostart"; Description: "Uruchamiaj GlucoLED razem z Windows"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"
+Name: "autostart"; Description: "{cm:AutoStart}"; Flags: unchecked
 
 [Files]
 Source: "..\build\dist\GlucoLED\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
 Name: "{group}\GlucoLED"; Filename: "{app}\GlucoLED.exe"
-Name: "{group}\Odinstaluj GlucoLED"; Filename: "{uninstallexe}"
+Name: "{group}\{cm:Uninstall}"; Filename: "{uninstallexe}"
 Name: "{userdesktop}\GlucoLED"; Filename: "{app}\GlucoLED.exe"; Tasks: desktopicon
 Name: "{userstartup}\GlucoLED"; Filename: "{app}\GlucoLED.exe"; Tasks: autostart
 
 [Run]
-Filename: "{app}\GlucoLED.exe"; Description: "Uruchom GlucoLED"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\GlucoLED.exe"; Description: "{cm:RunApp}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{cmd}"; Parameters: "/c taskkill /im GlucoLED.exe /f"; Flags: runhidden; RunOnceId: "KillApp"

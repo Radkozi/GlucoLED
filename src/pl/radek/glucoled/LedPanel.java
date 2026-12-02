@@ -7,12 +7,23 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 
-/** Matryca 64x16 rysowana jako okrągłe diody na czarnym tle. */
+/** Matryca LED (np. 64x16 lub 64x32) rysowana jako okrągłe diody na czarnym tle. */
 final class LedPanel extends JComponent {
-    static final int W = 64, H = 16;
+    /** Źródło obrazu: tablica w*h kolorów RGB. */
+    interface Source {
+        int[] pixels(long now);
+    }
 
+    final int W, H;
+    private final Source source;
     private volatile GlucoseData data;
     private int led = Settings.ledSize();
+
+    LedPanel(int w, int h, Source source) {
+        this.W = w;
+        this.H = h;
+        this.source = source;
+    }
 
     void setData(GlucoseData d) {
         data = d;
@@ -41,8 +52,7 @@ final class LedPanel extends JComponent {
         g.setColor(Color.BLACK);
         g.fillRect(0, 0, getWidth(), getHeight());
 
-        int[] px = Renderer.render(data, System.currentTimeMillis(), W, H, Settings.brightness(), false,
-                Settings.prediction());
+        int[] px = source.pixels(System.currentTimeMillis());
         boolean showOff = Settings.showOff();
         int s = led;
         float dot = s * 0.72f;           // średnica diody

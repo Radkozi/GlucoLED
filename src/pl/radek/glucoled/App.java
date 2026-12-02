@@ -1,6 +1,9 @@
 package pl.radek.glucoled;
 
+import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
+import javax.swing.JComponent;
+import javax.swing.JPanel;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFrame;
 import javax.swing.JMenu;
@@ -13,6 +16,9 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.UIManager;
 import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Graphics;
+import java.util.Locale;
 import java.awt.Font;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
@@ -22,13 +28,32 @@ import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 
-/** GlucoLED dla Windows: pływające okno z matrycą LED 64x16, dane z LibreLinkUp. */
+/** GlucoLED dla Windows: pływające okno z matrycą LED 64x16 (+ wykres 64x32), dane z LibreLinkUp. */
 public final class App implements Poller.Listener {
     private final JFrame frame = new JFrame("GlucoLED");
-    private final LedPanel panel = new LedPanel();
+    private final LedPanel panel = new LedPanel(64, 16, now -> Renderer.render(dataRef(), now, 64, 16,
+            Settings.brightness(), false, Settings.prediction()));
+    private final LedPanel chart = new LedPanel(64, 32, now -> ChartRenderer.render(ChartData.points(), now,
+            Settings.chartHours(), 64, 32, Settings.brightness(), Settings.chartLines()));
+    private final JComponent gap = new JComponent() {
+        @Override
+        public Dimension getPreferredSize() {
+            return new Dimension(64 * Settings.ledSize(), Settings.ledSize());
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            g.setColor(Color.BLACK);
+            g.fillRect(0, 0, getWidth(), getHeight());
+        }
+    };
     private Poller poller;
-    private volatile String statusText = "Uruchamianie...";
+    private volatile String statusText = "...";
     private volatile boolean statusError;
+
+    private GlucoseData dataRef() {
+        return panel.data();
+    }
 
     public static void main(String[] args) {
         System.setProperty("sun.java2d.uiScale.enabled", "true");
@@ -39,8 +64,9 @@ public final class App implements Poller.Listener {
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> fatal(e));
         try {
             Settings.load();
+            Locale.setDefault(L.en() ? Locale.ENGLISH : Locale.forLanguageTag("pl-PL"));
             Log.add("Java " + System.getProperty("java.version") + ", " + System.getProperty("os.name")
-                    + ", ustawienia: " + Settings.dir());
+                    + ", " + L.t("ustawienia: ", "settings: ") + Settings.dir());
         } catch (Throwable e) {
             fatal(e);
         }
@@ -59,28 +85,36 @@ public final class App implements Poller.Listener {
         e.printStackTrace(new java.io.PrintWriter(sw));
         String trace = sw.toString();
         try {
-            Log.add("BŁĄD KRYTYCZNY: " + trace);
+            Log.add(L.t("BŁĄD KRYTYCZNY: ", "FATAL ERROR: ") + trace);
         } catch (Throwable ignored) {
         }
         try {
             javax.swing.JTextArea ta = new javax.swing.JTextArea(trace, 18, 80);
             ta.setEditable(false);
             javax.swing.JOptionPane.showMessageDialog(null, new javax.swing.JScrollPane(ta),
-                    "GlucoLED - błąd", javax.swing.JOptionPane.ERROR_MESSAGE);
+                    L.t("GlucoLED - błąd", "GlucoLED - error"), javax.swing.JOptionPane.ERROR_MESSAGE);
         } catch (Throwable ignored) {
         }
     }
 
     private void start() {
-        Log.add("GlucoLED-Win uruchomiony");
+        Log.add(L.t("GlucoLED-Win uruchomiony", "GlucoLED-Win started"));
+        statusText = L.t("Uruchamianie...", "Starting...");
         GlucoseData last = Settings.loadLast();
         panel.setData(last);
+
+        JPanel root = new JPanel();
+        root.setLayout(new BoxLayout(root, BoxLayout.Y_AXIS));
+        root.setBackground(Color.BLACK);
+        root.add(panel);
+        root.add(gap);
+        root.add(chart);
 
         frame.setUndecorated(true);
         frame.setBackground(Color.BLACK);
         frame.setAlwaysOnTop(Settings.onTop());
-        frame.setContentPane(panel);
-        frame.pack();
+        frame.setContentPane(root);
+        applyLayout();
         placeWindow();
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         frame.addWindowListener(new WindowAdapter() {
@@ -89,17 +123,31 @@ public final class App implements Poller.Listener {
                 exit();
             }
         });
-        installMouse();
+        installMouse(panel);
+        installMouse(chart);
+        installMouse(gap);
         frame.setVisible(true);
 
         // odświeżanie obrazu: zegar, wiek odczytu, miganie strzałki (BLINK_MS)
-        new Timer(500, e -> panel.repaint()).start();
+        new Timer(500, e -> {
+            panel.repaint();
+            if (chart.isVisible()) chart.repaint();
+        }).start();
 
         poller = new Poller(this, last);
         if (Settings.email().isEmpty() || Settings.password().isEmpty()) {
             SwingUtilities.invokeLater(this::openAccount);
         }
         poller.start();
+    }
+
+    /** Pokazuje/ukrywa wykres i dopasowuje rozmiar okna. */
+    private void applyLayout() {
+        boolean on = Settings.chart();
+        chart.setVisible(on);
+        gap.setVisible(on);
+        gap.revalidate();
+        frame.pack();
     }
 
     // ------------------------------------------------------------------ Poller.Listener
@@ -110,10 +158,19 @@ public final class App implements Poller.Listener {
     }
 
     @Override
+    public void onChart() {
+        SwingUtilities.invokeLater(chart::repaint);
+    }
+
+    @Override
     public void onStatus(String text, boolean error) {
         statusText = text;
         statusError = error;
-        SwingUtilities.invokeLater(() -> panel.setToolTipText(tooltip()));
+        SwingUtilities.invokeLater(() -> {
+            String t = tooltip();
+            panel.setToolTipText(t);
+            chart.setToolTipText(t);
+        });
     }
 
     private String tooltip() {
@@ -121,9 +178,12 @@ public final class App implements Poller.Listener {
         String s = "<html>";
         if (d != null) {
             long min = (System.currentTimeMillis() - d.time) / 60000;
-            s += "<b>" + Renderer.formatValue(d) + (d.mmol ? " mmol/L" : " mg/dL") + "</b>, " + min + " min temu<br>";
+            s += "<b>" + Renderer.formatValue(d) + (d.mmol ? " mmol/L" : " mg/dL") + "</b>, " + min
+                    + L.t(" min temu", " min ago") + "<br>";
         }
-        s += (statusError ? "<font color='red'>Błąd: " : "Status: ") + esc(statusText)
+        if (Settings.chart())
+            s += L.t("Wykres: ostatnie ", "Chart: last ") + Settings.chartHours() + " h<br>";
+        s += (statusError ? "<font color='red'>" + L.t("Błąd: ", "Error: ") : "Status: ") + esc(statusText)
                 + (statusError ? "</font>" : "") + "</html>";
         return s;
     }
@@ -146,7 +206,7 @@ public final class App implements Poller.Listener {
         else frame.setLocation(screen.x + screen.width - frame.getWidth() - 20, screen.y + 20);
     }
 
-    private void installMouse() {
+    private void installMouse(JComponent comp) {
         MouseAdapter m = new MouseAdapter() {
             Point start;
 
@@ -185,21 +245,21 @@ public final class App implements Poller.Listener {
 
             @Override
             public void mouseEntered(MouseEvent e) {
-                panel.setToolTipText(tooltip());
+                comp.setToolTipText(tooltip());
             }
         };
-        panel.addMouseListener(m);
-        panel.addMouseMotionListener(m);
+        comp.addMouseListener(m);
+        comp.addMouseMotionListener(m);
     }
 
     private void showMenu(MouseEvent e) {
         JPopupMenu menu = new JPopupMenu();
 
-        JMenuItem st = new JMenuItem(statusError ? "Błąd: " + shorten(statusText) : "Status: " + shorten(statusText));
+        JMenuItem st = new JMenuItem((statusError ? L.t("Błąd: ", "Error: ") : "Status: ") + shorten(statusText));
         st.setEnabled(false);
         menu.add(st);
         if (!Settings.patientName().isEmpty()) {
-            JMenuItem who = new JMenuItem("Osoba: " + Settings.patientName());
+            JMenuItem who = new JMenuItem(L.t("Osoba: ", "Person: ") + Settings.patientName());
             who.setEnabled(false);
             menu.add(who);
         }
@@ -207,8 +267,9 @@ public final class App implements Poller.Listener {
 
         // pole wyboru jak w GlucoLED 1.6: delta albo prognoza
         ButtonGroup g = new ButtonGroup();
-        JRadioButtonMenuItem delta = new JRadioButtonMenuItem("Pokaż deltę", !Settings.prediction());
-        JRadioButtonMenuItem pred = new JRadioButtonMenuItem("Pokaż prognozę za 20 min", Settings.prediction());
+        JRadioButtonMenuItem delta = new JRadioButtonMenuItem(L.t("Pokaż deltę", "Show delta"), !Settings.prediction());
+        JRadioButtonMenuItem pred = new JRadioButtonMenuItem(L.t("Pokaż prognozę za 20 min", "Show 20 min prediction"),
+                Settings.prediction());
         g.add(delta);
         g.add(pred);
         delta.addActionListener(a -> { Settings.setPrediction(false); panel.repaint(); });
@@ -216,22 +277,50 @@ public final class App implements Poller.Listener {
         menu.add(delta);
         menu.add(pred);
 
-        JCheckBoxMenuItem calc = new JCheckBoxMenuItem("Licz trend z odczytów (10 min)", Settings.calcTrend());
+        JCheckBoxMenuItem calc = new JCheckBoxMenuItem(L.t("Licz trend z odczytów (10 min)",
+                "Calculate trend from readings (10 min)"), Settings.calcTrend());
         calc.addActionListener(a -> Settings.setCalcTrend(calc.isSelected()));
         menu.add(calc);
         menu.addSeparator();
 
-        JMenu bright = new JMenu("Jasność");
+        // wykres trendu
+        JMenu chartMenu = new JMenu(L.t("Wykres trendu", "Trend chart"));
+        JCheckBoxMenuItem chartOn = new JCheckBoxMenuItem(L.t("Pokaż wykres pod spodem (64x32)",
+                "Show chart below (64x32)"), Settings.chart());
+        chartOn.addActionListener(a -> {
+            Settings.setChart(chartOn.isSelected());
+            applyLayout();
+        });
+        chartMenu.add(chartOn);
+        chartMenu.addSeparator();
+        ButtonGroup hg = new ButtonGroup();
+        for (int h = 1; h <= 4; h++) {
+            int hh = h;
+            JRadioButtonMenuItem it = new JRadioButtonMenuItem(L.t("Ostatnie ", "Last ") + h + " h",
+                    Settings.chartHours() == h);
+            it.addActionListener(a -> { Settings.setChartHours(hh); chart.repaint(); });
+            hg.add(it);
+            chartMenu.add(it);
+        }
+        chartMenu.addSeparator();
+        JCheckBoxMenuItem lines = new JCheckBoxMenuItem(L.t("Linie zakresu 70 / 180", "Range lines 70 / 180"),
+                Settings.chartLines());
+        lines.addActionListener(a -> { Settings.setChartLines(lines.isSelected()); chart.repaint(); });
+        chartMenu.add(lines);
+        menu.add(chartMenu);
+        menu.addSeparator();
+
+        JMenu bright = new JMenu(L.t("Jasność", "Brightness"));
         ButtonGroup bg = new ButtonGroup();
         for (int v : new int[]{25, 40, 50, 60, 75, 100}) {
             JRadioButtonMenuItem it = new JRadioButtonMenuItem(v + "%", Settings.brightness() == v);
-            it.addActionListener(a -> { Settings.setBrightness(v); panel.repaint(); });
+            it.addActionListener(a -> { Settings.setBrightness(v); panel.repaint(); chart.repaint(); });
             bg.add(it);
             bright.add(it);
         }
         menu.add(bright);
 
-        JMenu size = new JMenu("Rozmiar diody");
+        JMenu size = new JMenu(L.t("Rozmiar diody", "LED size"));
         ButtonGroup sg = new ButtonGroup();
         for (int v : new int[]{3, 4, 5, 6, 8, 10, 12, 14, 16}) {
             JRadioButtonMenuItem it = new JRadioButtonMenuItem(v + " px  (" + (64 * v) + "x" + (16 * v) + ")",
@@ -239,40 +328,61 @@ public final class App implements Poller.Listener {
             it.addActionListener(a -> {
                 Settings.setLedSize(v);
                 panel.setLedSize(v);
-                frame.pack();
+                chart.setLedSize(v);
+                applyLayout();
             });
             sg.add(it);
             size.add(it);
         }
         menu.add(size);
 
-        JCheckBoxMenuItem off = new JCheckBoxMenuItem("Pokaż zgaszone diody", Settings.showOff());
-        off.addActionListener(a -> { Settings.setShowOff(off.isSelected()); panel.repaint(); });
+        JCheckBoxMenuItem off = new JCheckBoxMenuItem(L.t("Pokaż zgaszone diody", "Show unlit LEDs"), Settings.showOff());
+        off.addActionListener(a -> { Settings.setShowOff(off.isSelected()); panel.repaint(); chart.repaint(); });
         menu.add(off);
 
-        JCheckBoxMenuItem top = new JCheckBoxMenuItem("Zawsze na wierzchu", Settings.onTop());
+        JCheckBoxMenuItem top = new JCheckBoxMenuItem(L.t("Zawsze na wierzchu", "Always on top"), Settings.onTop());
         top.addActionListener(a -> {
             Settings.setOnTop(top.isSelected());
             frame.setAlwaysOnTop(top.isSelected());
         });
         menu.add(top);
+
+        JMenu lang = new JMenu(L.t("Język / Language", "Language / Język"));
+        ButtonGroup lg = new ButtonGroup();
+        JRadioButtonMenuItem pl = new JRadioButtonMenuItem("Polski", !L.en());
+        JRadioButtonMenuItem en = new JRadioButtonMenuItem("English", L.en());
+        pl.addActionListener(a -> setLang("pl"));
+        en.addActionListener(a -> setLang("en"));
+        lg.add(pl);
+        lg.add(en);
+        lang.add(pl);
+        lang.add(en);
+        menu.add(lang);
         menu.addSeparator();
 
-        JMenuItem acc = new JMenuItem("Konto LibreLinkUp...");
+        JMenuItem acc = new JMenuItem(L.t("Konto LibreLinkUp...", "LibreLinkUp account..."));
         acc.addActionListener(a -> openAccount());
         menu.add(acc);
-        JMenuItem ref = new JMenuItem("Odśwież teraz");
+        JMenuItem ref = new JMenuItem(L.t("Odśwież teraz", "Refresh now"));
         ref.addActionListener(a -> poller.refreshNow(false));
         menu.add(ref);
-        JMenuItem log = new JMenuItem("Dziennik...");
+        JMenuItem log = new JMenuItem(L.t("Dziennik...", "Log..."));
         log.addActionListener(a -> showLog());
         menu.add(log);
         menu.addSeparator();
-        JMenuItem quit = new JMenuItem("Zamknij");
+        JMenuItem quit = new JMenuItem(L.t("Zamknij", "Exit"));
         quit.addActionListener(a -> exit());
         menu.add(quit);
 
         menu.show(e.getComponent(), e.getX(), e.getY());
+    }
+
+    private void setLang(String l) {
+        Settings.setLang(l);
+        Locale.setDefault(L.en() ? Locale.ENGLISH : Locale.forLanguageTag("pl-PL"));
+        JComponent.setDefaultLocale(Locale.getDefault());
+        Log.add(L.t("Język: polski", "Language: English"));
+        poller.refreshNow(false); // komunikat statusu w nowym języku
     }
 
     private static String shorten(String s) {
@@ -293,7 +403,7 @@ public final class App implements Poller.Listener {
         ta.setEditable(false);
         ta.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
         ta.setCaretPosition(ta.getDocument().getLength());
-        JFrame f = new JFrame("GlucoLED - dziennik");
+        JFrame f = new JFrame(L.t("GlucoLED - dziennik", "GlucoLED - log"));
         f.setContentPane(new JScrollPane(ta));
         f.pack();
         f.setLocationRelativeTo(null);
@@ -303,7 +413,7 @@ public final class App implements Poller.Listener {
 
     private void exit() {
         Settings.setPos(frame.getX(), frame.getY());
-        Log.add("Zamknięto");
+        Log.add(L.t("Zamknięto", "Closed"));
         System.exit(0);
     }
 }

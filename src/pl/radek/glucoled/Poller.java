@@ -11,6 +11,8 @@ final class Poller {
         void onData(GlucoseData d);
 
         void onStatus(String text, boolean error);
+
+        void onChart();
     }
 
     static final long PERIOD_S = 60;
@@ -27,6 +29,8 @@ final class Poller {
     private volatile GlucoseData current;
     private boolean stopped;     // np. złe hasło - nie ponawiamy, żeby nie zablokować konta
     private int skip;            // pominięte cykle po HTTP 429
+    private long lastGraph;      // ostatnie pobranie historii do wykresu
+    static final long GRAPH_EVERY_MS = 15 * 60_000L;
 
     Poller(Listener l, GlucoseData last) {
         this.listener = l;
@@ -42,6 +46,7 @@ final class Poller {
         exec.execute(() -> {
             if (accountChanged) {
                 client = null;
+                lastGraph = 0;
                 current = null;
                 listener.onData(null);
             }
@@ -59,7 +64,7 @@ final class Poller {
         }
         String email = Settings.email(), pass = Settings.password();
         if (email.isEmpty() || pass.isEmpty()) {
-            listener.onStatus("Brak konta LibreLinkUp - kliknij prawym przyciskiem > Konto LibreLinkUp", true);
+            listener.onStatus(L.t("Brak konta LibreLinkUp - kliknij prawym przyciskiem > Konto LibreLinkUp", "No LibreLinkUp account - right-click > LibreLinkUp account"), true);
             return;
         }
         try {
@@ -67,31 +72,46 @@ final class Poller {
             LibreLinkUp.Reading r = client.current(Settings.patientId());
             if (!client.host().equals(Settings.host())) Settings.setHost(client.host());
 
+            ChartData.add(java.util.List.of(new TrendCalc.Point(r.time, r.mgdl)));
+            if (System.currentTimeMillis() - lastGraph > GRAPH_EVERY_MS && r.patientId != null) {
+                try {
+                    List<TrendCalc.Point> g = client.graph(r.patientId);
+                    ChartData.add(g);
+                    lastGraph = System.currentTimeMillis();
+                    Log.add(L.t("Historia do wykresu: ", "Chart history: ") + g.size() + L.t(" punktów", " points"));
+                } catch (LibreLinkUp.LluException ge) {
+                    lastGraph = System.currentTimeMillis() - GRAPH_EVERY_MS + 2 * 60_000L; // ponów za ok. 2 min
+                    Log.add(L.t("Historia do wykresu - błąd: ", "Chart history - error: ") + ge.getMessage());
+                }
+                listener.onChart();
+            }
+
             GlucoseData c = current;
             if (c != null && c.time == r.time && c.mgdl == r.mgdl) {
-                listener.onStatus("OK (bez nowego odczytu)", false);
+                listener.onStatus(L.t("OK (bez nowego odczytu)", "OK (no new reading)"), false);
                 return;
             }
             GlucoseData d = toData(r);
             current = d;
             Settings.saveLast(d);
             Log.add("LLU: " + Renderer.formatValue(d) + " delta " + Renderer.formatDelta(d)
-                    + " strzałka LLU " + r.trendArrow + " (" + TrendCalc.fmt(d.srcRate) + ")"
-                    + (d.rateCalc ? ", liczony " + TrendCalc.fmt(d.rate) : ", liczony: za mało odczytów"));
+                    + L.t(" strzałka LLU ", " LLU arrow ") + r.trendArrow + " (" + TrendCalc.fmt(d.srcRate) + ")"
+                    + (d.rateCalc ? L.t(", liczony ", ", calculated ") + TrendCalc.fmt(d.rate) : L.t(", liczony: za mało odczytów", ", calculated: not enough readings")));
             listener.onData(d);
+            listener.onChart();
             listener.onStatus("OK", false);
         } catch (LibreLinkUp.LluException e) {
-            Log.add("Błąd: " + e.getMessage());
+            Log.add(L.t("Błąd: ", "Error: ") + e.getMessage());
             if (e.stop) {
                 stopped = true;
                 client = null;
-                Log.add("Automatyczne pobieranie wstrzymane - popraw dane konta i kliknij Odśwież");
+                Log.add(L.t("Automatyczne pobieranie wstrzymane - popraw dane konta i kliknij Odśwież", "Automatic polling paused - fix the account details and click Refresh"));
             }
             if (e.backoff) skip = 5;
             listener.onStatus(e.getMessage(), true);
         } catch (Exception e) {
-            Log.add("Nieoczekiwany błąd: " + e);
-            listener.onStatus("Nieoczekiwany błąd: " + e, true);
+            Log.add(L.t("Nieoczekiwany błąd: ", "Unexpected error: ") + e);
+            listener.onStatus(L.t("Nieoczekiwany błąd: ", "Unexpected error: ") + e, true);
         }
     }
 

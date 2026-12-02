@@ -146,8 +146,8 @@ public final class Renderer {
     };
 
     // ---- Mała czcionka 3x5 ----
-    private static final String SMALL_CHARS = "0123456789+-.mh?!:>";
-    private static final String[] SMALL_GLYPHS = {
+    static final String SMALL_CHARS = "0123456789+-.mh?!:>";
+    static final String[] SMALL_GLYPHS = {
             "####.##.##.####", // 0
             ".#.##..#..#.###", // 1
             "###..#####..###", // 2
@@ -381,7 +381,7 @@ public final class Renderer {
         return g == null ? '.' : g.charAt(row * 4 + col);
     }
 
-    private static int scale(int c, int percent) {
+    static int scale(int c, int percent) {
         return rgb(((c >> 16) & 0xFF) * percent / 100, ((c >> 8) & 0xFF) * percent / 100, (c & 0xFF) * percent / 100);
     }
 
@@ -395,7 +395,7 @@ public final class Renderer {
         return wsum;
     }
 
-    private static int smallGlyphW(int idx) {
+    static int smallGlyphW(int idx) {
         return SMALL_GLYPHS[idx].length() / 5 == 0 ? 1 : SMALL_GLYPHS[idx].length() / 5;
     }
 
