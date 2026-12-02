@@ -1,5 +1,5 @@
 ; Instalator GlucoLED dla Windows (Inno Setup 6). Budowany przez GitHub Actions.
-#define AppVer "1.7.0"
+#define AppVer "1.8.0"
 
 [Setup]
 AppId={{6B1F3C2E-8A4D-4F7E-9C21-5D0A7E3B9F11}

@@ -19,9 +19,17 @@ final class LedPanel extends JComponent {
     private volatile GlucoseData data;
     private int led = Settings.ledSize();
 
+    /** Skala diody względem głównego wyświetlacza (wykres 128x64: 0.5). */
+    private final float scale;
+
     LedPanel(int w, int h, Source source) {
+        this(w, h, 1f, source);
+    }
+
+    LedPanel(int w, int h, float scale, Source source) {
         this.W = w;
         this.H = h;
+        this.scale = scale;
         this.source = source;
     }
 
@@ -42,7 +50,7 @@ final class LedPanel extends JComponent {
 
     @Override
     public Dimension getPreferredSize() {
-        return new Dimension(W * led, H * led);
+        return new Dimension(Math.round(W * led * scale), Math.round(H * led * scale));
     }
 
     @Override
@@ -54,7 +62,7 @@ final class LedPanel extends JComponent {
 
         int[] px = source.pixels(System.currentTimeMillis());
         boolean showOff = Settings.showOff();
-        int s = led;
+        float s = led * scale;
         float dot = s * 0.72f;           // średnica diody
         float off = (s - dot) / 2f;
         float glow = s * 0.98f;
@@ -66,7 +74,7 @@ final class LedPanel extends JComponent {
                 int c = px[y * W + x] & 0xFFFFFF;
                 float cx = x * s, cy = y * s;
                 if (c == 0) {
-                    if (showOff && s >= 4) {
+                    if (showOff && s >= 2) {
                         g.setColor(offColor);
                         g.fill(new java.awt.geom.Ellipse2D.Float(cx + off, cy + off, dot, dot));
                     }

@@ -23,7 +23,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           jar --create --file build/jar/GlucoLED.jar --main-class pl.radek.glucoled.App -C build/classes .
           $common = @('--name', 'GlucoLED', '--input', 'build/jar', '--main-jar', 'GlucoLED.jar',
-                      '--main-class', 'pl.radek.glucoled.App', '--app-version', '1.7.0', '--vendor', 'Radkozi')
+                      '--main-class', 'pl.radek.glucoled.App', '--app-version', '1.8.0', '--vendor', 'Radkozi')
           # wersja przenośna (bez instalacji)
           jpackage --type app-image @common --dest build/dist
           if ($LASTEXITCODE -ne 0) { exit 1 }

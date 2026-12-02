@@ -33,8 +33,9 @@ public final class App implements Poller.Listener {
     private final JFrame frame = new JFrame("GlucoLED");
     private final LedPanel panel = new LedPanel(64, 16, now -> Renderer.render(dataRef(), now, 64, 16,
             Settings.brightness(), false, Settings.prediction()));
-    private final LedPanel chart = new LedPanel(64, 32, now -> ChartRenderer.render(ChartData.points(), now,
-            Settings.chartHours(), 64, 32, Settings.brightness(), Settings.chartLines()));
+    /** Wykres 128x64, diody w skali 1:2 względem głównego wyświetlacza (zajmuje tyle co 64x32). */
+    private final LedPanel chart = new LedPanel(128, 64, 0.5f, now -> ChartRenderer.render(ChartData.points(), now,
+            Settings.chartHours(), 128, 64, Settings.brightness(), Settings.chartLines(), false, false));
     private final JComponent gap = new JComponent() {
         @Override
         public Dimension getPreferredSize() {
@@ -285,8 +286,8 @@ public final class App implements Poller.Listener {
 
         // wykres trendu
         JMenu chartMenu = new JMenu(L.t("Wykres trendu", "Trend chart"));
-        JCheckBoxMenuItem chartOn = new JCheckBoxMenuItem(L.t("Pokaż wykres pod spodem (64x32)",
-                "Show chart below (64x32)"), Settings.chart());
+        JCheckBoxMenuItem chartOn = new JCheckBoxMenuItem(L.t("Pokaż wykres pod spodem (128x64)",
+                "Show chart below (128x64)"), Settings.chart());
         chartOn.addActionListener(a -> {
             Settings.setChart(chartOn.isSelected());
             applyLayout();

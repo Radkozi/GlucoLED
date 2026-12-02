@@ -31,7 +31,21 @@ final class ChartRenderer {
     }
 
     static int[] render(List<TrendCalc.Point> pts, long now, int hours, int w, int h, int brightness, boolean rangeLines) {
-        int[] px = new int[w * h];
+        return render(pts, now, hours, w, h, brightness, rangeLines, false, false);
+    }
+
+    private static final int LABEL = rgb(120, 120, 120);
+    private static final int LABEL_LOW = rgb(150, 30, 30);
+    private static final int LABEL_HIGH = rgb(150, 115, 0);
+
+    /**
+     * @param labels opisy osi: godziny pod wykresem, 70 i 180 przy liniach zakresu
+     * @param thick  linia o grubości 2 diod
+     */
+    static int[] render(List<TrendCalc.Point> pts, long now, int hours, int w, int h0, int brightness,
+                        boolean rangeLines, boolean labels, boolean thick) {
+        int[] px = new int[w * h0];
+        int h = labels ? h0 - 7 : h0;   // wysokość pola wykresu (pod spodem 7 wierszy na godziny)
         long span = hours * 3_600_000L;
         long start = now - span;
 
@@ -70,6 +84,11 @@ final class ChartRenderer {
             px[rHigh * w + x] = Renderer.scale(LINE_HIGH, brightness);
         }
 
+        if (labels && rangeLines) {
+            drawText(px, w, h0, "180", 1, rHigh - 6, Renderer.scale(LABEL_HIGH, brightness));
+            drawText(px, w, h0, "70", 1, rLow - 6, Renderer.scale(LABEL_LOW, brightness));
+        }
+
         // znaczniki pełnych godzin (czas lokalny) na dolnej krawędzi
         Calendar cal = Calendar.getInstance();
         cal.setTimeInMillis(start);
@@ -82,6 +101,12 @@ final class ChartRenderer {
             if (x >= 0 && x < w) {
                 px[(h - 1) * w + x] = Renderer.scale(TICK, brightness);
                 px[(h - 2) * w + x] = Renderer.scale(TICK, brightness);
+                if (labels) {
+                    String t = String.format("%02d", cal.get(Calendar.HOUR_OF_DAY));
+                    int tw = textWidth(t);
+                    int tx = Math.max(0, Math.min(w - tw, x - tw / 2));
+                    drawText(px, w, h0, t, tx, h0 - 5, Renderer.scale(LABEL, brightness));
+                }
             }
             cal.add(Calendar.HOUR_OF_DAY, 1);
         }
@@ -96,12 +121,12 @@ final class ChartRenderer {
             int r = row(val[c], hi, h);
             int color = Renderer.scale(colorFor(val[c]), brightness);
             if (prevRow < 0) {
-                px[r * w + c] = color;
+                fillV(px, w, h, c, r, r, color, thick);
             } else {
                 int mid = (prevRow + r) / 2;
                 int prevColor = Renderer.scale(colorFor(val[c - 1]), brightness);
-                fillV(px, w, c - 1, prevRow, mid, prevColor);
-                fillV(px, w, c, mid, r, color);
+                fillV(px, w, h, c - 1, prevRow, mid, prevColor, thick);
+                fillV(px, w, h, c, mid, r, color, thick);
             }
             prevRow = r;
         }
@@ -113,9 +138,39 @@ final class ChartRenderer {
         return Math.round((float) (hi - v) * (h - 1) / (hi - LO));
     }
 
-    private static void fillV(int[] px, int w, int x, int r0, int r1, int color) {
+    private static void fillV(int[] px, int w, int h, int x, int r0, int r1, int color, boolean thick) {
         int a = Math.min(r0, r1), b = Math.max(r0, r1);
+        if (thick) b = Math.min(h - 1, b + 1);
         for (int r = a; r <= b; r++) px[r * w + x] = color;
+    }
+
+    static int textWidth(String t) {
+        int wsum = 0;
+        for (int i = 0; i < t.length(); i++) {
+            int idx = Renderer.SMALL_CHARS.indexOf(t.charAt(i));
+            wsum += (i > 0 ? 1 : 0) + (idx >= 0 ? Renderer.smallGlyphW(idx) : 3);
+        }
+        return wsum;
+    }
+
+    /** Tekst małą czcionką 3x5 z GlucoLED. */
+    static void drawText(int[] px, int w, int h, String t, int x, int y, int color) {
+        for (int i = 0; i < t.length(); i++) {
+            if (i > 0) x += 1;
+            int idx = Renderer.SMALL_CHARS.indexOf(t.charAt(i));
+            int gw = 3;
+            if (idx >= 0) {
+                String g = Renderer.SMALL_GLYPHS[idx];
+                gw = Renderer.smallGlyphW(idx);
+                for (int row = 0; row < 5; row++)
+                    for (int col = 0; col < gw; col++) {
+                        int xx = x + col, yy = y + row;
+                        if (g.charAt(row * gw + col) == '#' && xx >= 0 && xx < w && yy >= 0 && yy < h)
+                            px[yy * w + xx] = color;
+                    }
+            }
+            x += gw;
+        }
     }
 
     private static int rgb(int r, int g, int b) {
