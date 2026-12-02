@@ -14,13 +14,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - name: Install WiX 5
-        shell: pwsh
-        run: |
-          dotnet tool install --global wix --version 5.0.2
-          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          & "$env:USERPROFILE\.dotnet\tools\wix.exe" extension add -g WixToolset.Util.wixext/5.0.2
-          & "$env:USERPROFILE\.dotnet\tools\wix.exe" extension add -g WixToolset.UI.wixext/5.0.2
       - name: Build
         shell: pwsh
         run: |
@@ -31,36 +24,36 @@ jobs:
           jar --create --file build/jar/GlucoLED.jar --main-class pl.radek.glucoled.App -C build/classes .
           $common = @('--name', 'GlucoLED', '--input', 'build/jar', '--main-jar', 'GlucoLED.jar',
                       '--main-class', 'pl.radek.glucoled.App', '--app-version', '1.6.0', '--vendor', 'Radkozi')
-          # instalator jednoplikowy
-          jpackage --type exe @common --dest build/installer --win-per-user-install --win-shortcut `
-            --win-menu --win-menu-group GlucoLED --win-upgrade-uuid 6b1f3c2e-8a4d-4f7e-9c21-5d0a7e3b9f10
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          Copy-Item (Get-ChildItem build/installer -Filter *.exe | Select-Object -First 1).FullName out/gluco-win.exe
           # wersja przenośna (bez instalacji)
           jpackage --type app-image @common --dest build/dist
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Compress-Archive -Path build/dist/GlucoLED -DestinationPath out/gluco-win-portable.zip
-          Get-ChildItem out
-      - name: Smoke test
+      - name: Installer (Inno Setup)
         shell: pwsh
-        continue-on-error: true
         run: |
-          $p = Start-Process "build/dist/GlucoLED/GlucoLED.exe" -PassThru
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc installer/gluco-win.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem out
+      - name: Test instalacji i uruchomienia
+        shell: pwsh
+        run: |
+          $i = Start-Process out/gluco-win.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon' -PassThru -Wait
+          "Instalator zakonczony, kod $($i.ExitCode)"
+          $exe = "$env:LOCALAPPDATA\Programs\GlucoLED-Win\GlucoLED.exe"
+          if (-not (Test-Path $exe)) { "BRAK $exe"; exit 1 }
+          $lnk = "$([Environment]::GetFolderPath('Desktop'))\GlucoLED.lnk"
+          "Skrot na pulpicie: $(Test-Path $lnk)"
+          Start-Process $lnk
           Start-Sleep 20
-          if ($p.HasExited) { "EXE: PROCES ZAKONCZONY, kod $($p.ExitCode)" } else { "EXE: PROCES DZIALA" }
-          Get-Process | Where-Object { $_.ProcessName -like "*Gluco*" } | Format-Table ProcessName, Id, MainWindowTitle
+          $proc = Get-Process GlucoLED -ErrorAction SilentlyContinue
+          $proc | Format-Table ProcessName, Id, MainWindowTitle
           "--- glucoled.log ---"
           Get-Content "$env:APPDATA\GlucoLED\glucoled.log" -ErrorAction SilentlyContinue
-          Get-Process GlucoLED -ErrorAction SilentlyContinue | Stop-Process -Force
-          "--- java -jar ---"
-          $j = Start-Process "$env:JAVA_HOME\bin\java.exe" -ArgumentList '-jar','build/jar/GlucoLED.jar' `
-               -RedirectStandardError err.txt -RedirectStandardOutput out.txt -PassThru
-          Start-Sleep 15
-          if ($j.HasExited) { "JAVA: ZAKONCZONA, kod $($j.ExitCode)" } else { "JAVA: DZIALA"; Stop-Process $j -Force }
-          Get-Content out.txt, err.txt
-          "--- zawartosc app-image ---"
-          Get-ChildItem -Recurse build/dist/GlucoLED -Depth 1 | Select-Object FullName
-          Get-Content build/dist/GlucoLED/app/GlucoLED.cfg
+          if (-not ($proc | Where-Object { $_.MainWindowTitle -like 'GlucoLED*' })) { "OKNO NIE OTWORZYLO SIE"; exit 1 }
+          "OKNO GLUCOLED OTWARTE - OK"
+          $proc | Stop-Process -Force
       - uses: actions/upload-artifact@v4
         with:
           name: gluco-win
