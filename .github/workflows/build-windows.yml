@@ -1,0 +1,57 @@
+name: Build Windows
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install WiX 5
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & "$env:USERPROFILE\.dotnet\tools\wix.exe" extension add -g WixToolset.Util.wixext/5.0.2
+          & "$env:USERPROFILE\.dotnet\tools\wix.exe" extension add -g WixToolset.UI.wixext/5.0.2
+      - name: Build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/classes, build/jar, out | Out-Null
+          $src = (Get-ChildItem -Recurse src -Filter *.java).FullName
+          javac --release 17 -encoding UTF-8 -d build/classes $src
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          jar --create --file build/jar/GlucoLED.jar --main-class pl.radek.glucoled.App -C build/classes .
+          $common = @('--name', 'GlucoLED', '--input', 'build/jar', '--main-jar', 'GlucoLED.jar',
+                      '--main-class', 'pl.radek.glucoled.App', '--app-version', '1.6.0', '--vendor', 'Radkozi')
+          # instalator jednoplikowy
+          jpackage --type exe @common --dest build/installer --win-per-user-install --win-shortcut `
+            --win-menu --win-menu-group GlucoLED --win-upgrade-uuid 6b1f3c2e-8a4d-4f7e-9c21-5d0a7e3b9f10
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item (Get-ChildItem build/installer -Filter *.exe | Select-Object -First 1).FullName out/gluco-win.exe
+          # wersja przenośna (bez instalacji)
+          jpackage --type app-image @common --dest build/dist
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive -Path build/dist/GlucoLED -DestinationPath out/gluco-win-portable.zip
+          Get-ChildItem out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gluco-win
+          path: out/*
+      - name: Publish as release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete win-latest --yes --cleanup-tag 2>$null
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          gh release create win-latest out/gluco-win.exe out/gluco-win-portable.zip `
+            --title "GlucoLED Windows (najnowsza wersja)" `
+            --notes "Automatyczne budowanie z commita $sha" --target $env:GITHUB_SHA --latest=false
