@@ -34,8 +34,12 @@ public final class App implements Poller.Listener {
     private final LedPanel panel = new LedPanel(64, 16, now -> Renderer.render(dataRef(), now, 64, 16,
             Settings.brightness(), false, Settings.prediction()));
     /** Wykres 128x64, diody w skali 1:2 względem głównego wyświetlacza (zajmuje tyle co 64x32). */
-    private final LedPanel chart = new LedPanel(128, 64, 0.5f, now -> ChartRenderer.render(ChartData.points(), now,
-            Settings.chartHours(), 128, 64, Settings.brightness(), Settings.chartLines(), false, false));
+    private final LedPanel chart = new LedPanel(128, 64, 0.5f, now -> {
+                ChartRenderer.autoScale = Settings.chartAuto();
+                ChartRenderer.hourLines = Settings.chartHourLines();
+                return ChartRenderer.render(ChartData.points(), now, Settings.chartHours(), 128, 64,
+                        Settings.brightness(), Settings.chartLines(), false, false);
+            });
     private final JComponent gap = new JComponent() {
         @Override
         public Dimension getPreferredSize() {
@@ -65,6 +69,7 @@ public final class App implements Poller.Listener {
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> fatal(e));
         try {
             Settings.load();
+            Colors.load();
             Locale.setDefault(L.en() ? Locale.ENGLISH : Locale.forLanguageTag("pl-PL"));
             Log.add("Java " + System.getProperty("java.version") + ", " + System.getProperty("os.name")
                     + ", " + L.t("ustawienia: ", "settings: ") + Settings.dir());
@@ -308,8 +313,26 @@ public final class App implements Poller.Listener {
                 Settings.chartLines());
         lines.addActionListener(a -> { Settings.setChartLines(lines.isSelected()); chart.repaint(); });
         chartMenu.add(lines);
+        JCheckBoxMenuItem hl = new JCheckBoxMenuItem(L.t("Linie godzin", "Hour lines"), Settings.chartHourLines());
+        hl.addActionListener(a -> { Settings.setChartHourLines(hl.isSelected()); chart.repaint(); });
+        chartMenu.add(hl);
+        JCheckBoxMenuItem auto = new JCheckBoxMenuItem(L.t("Skala automatyczna", "Automatic scale"), Settings.chartAuto());
+        auto.addActionListener(a -> { Settings.setChartAuto(auto.isSelected()); chart.repaint(); });
+        chartMenu.add(auto);
         menu.add(chartMenu);
         menu.addSeparator();
+
+        JMenuItem rc = new JMenuItem(L.t("Zakres i kolory...", "Range and colors..."));
+        rc.addActionListener(a -> {
+            boolean wasTop = frame.isAlwaysOnTop();
+            frame.setAlwaysOnTop(false);
+            if (new RangeColorsDialog(frame).showDialog()) {
+                panel.repaint();
+                chart.repaint();
+            }
+            frame.setAlwaysOnTop(wasTop);
+        });
+        menu.add(rc);
 
         JMenu bright = new JMenu(L.t("Jasność", "Brightness"));
         ButtonGroup bg = new ButtonGroup();

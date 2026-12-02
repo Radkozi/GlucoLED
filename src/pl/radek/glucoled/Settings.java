@@ -123,6 +123,27 @@ final class Settings {
     static boolean chartLines() { return getBool("chartLines", true); }
     static void setChartLines(boolean v) { put("chartLines", Boolean.toString(v)); }
 
+    static boolean chartAuto() { return getBool("chartAuto", true); }
+    static void setChartAuto(boolean v) { put("chartAuto", Boolean.toString(v)); }
+
+    static boolean chartHourLines() { return getBool("chartHourLines", true); }
+    static void setChartHourLines(boolean v) { put("chartHourLines", Boolean.toString(v)); }
+
+    static int intVal(String k, int def) { return getInt(k, def); }
+
+    static int colorVal(String k, int def) {
+        try {
+            return Integer.parseInt(get(k, String.format("%06X", def)), 16) & 0xFFFFFF;
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    static synchronized void putValues(String[] keys, String[] vals) {
+        for (int i = 0; i < keys.length; i++) p.setProperty(keys[i], vals[i]);
+        save();
+    }
+
     static int chartHours() { return Math.max(1, Math.min(4, getInt("chartH", 3))); }
     static void setChartHours(int v) { put("chartH", Integer.toString(v)); }
 

@@ -10,24 +10,25 @@ final class ChartRenderer {
     static final int LO = 40;              // dół skali [mg/dL]
     static final int HI = 300;             // góra skali [mg/dL]
     static final int HI_EXT = 400;         // góra, gdy na wykresie jest wartość > 300
+    /** Skala automatyczna: zapas nad maks. i pod min. */
+    static final int AUTO_MARGIN = 10;
+    static boolean autoScale = false;
+    /** Skala automatyczna zawsze obejmuje co najmniej ten przedział (linie 70 i 180 widoczne). */
+    static final int AUTO_MIN_LO = 60, AUTO_MIN_HI = 190;
+    /** Delikatne pionowe linie pełnych godzin. */
+    static boolean hourLines = true;
+    private static final int HOUR_LINE = rgb(38, 38, 46);
     /** Brakujące kolumny uzupełniamy między odczytami oddalonymi o max tyle (dane /graph co 5-15 min). */
     static final long INTERP_MAX_MS = 20 * 60_000L;
     /** Ostatni odczyt rysujemy do prawej krawędzi, jeśli nie jest starszy niż tyle. */
     static final long TAIL_MAX_MS = 5 * 60_000L;
 
-    private static final int GREEN = rgb(0, 255, 60);
-    private static final int YELLOW = rgb(255, 200, 0);
-    private static final int ORANGE = rgb(255, 80, 0);
-    private static final int RED = rgb(255, 0, 0);
     private static final int LINE_LOW = rgb(110, 0, 0);       // przerywana linia 70
     private static final int LINE_HIGH = rgb(110, 85, 0);     // przerywana linia 180
     private static final int TICK = rgb(90, 90, 90);          // znacznik pełnej godziny
 
     static int colorFor(int mgdl) {
-        if (mgdl < Renderer.RANGE_LOW) return RED;
-        if (mgdl > 250) return ORANGE;
-        if (mgdl > Renderer.RANGE_HIGH) return YELLOW;
-        return GREEN;
+        return Colors.forMgdl(mgdl);
     }
 
     static int[] render(List<TrendCalc.Point> pts, long now, int hours, int w, int h, int brightness, boolean rangeLines) {
@@ -75,16 +76,45 @@ final class ChartRenderer {
             }
             max = Math.max(max, val[c]);
         }
-        int hi = max > HI ? HI_EXT : HI;
+        int hi = max > HI ? HI_EXT : HI, lo = LO;
+        if (autoScale) {
+            int min = Integer.MAX_VALUE;
+            for (int v : val) if (v > 0) min = Math.min(min, v);
+            lo = AUTO_MIN_LO;
+            hi = AUTO_MIN_HI;
+            if (max > 0) {
+                if (min - AUTO_MARGIN < lo) lo = Math.max(20, (min - AUTO_MARGIN) / 10 * 10);
+                if (max + AUTO_MARGIN > hi) hi = Math.min(450, (max + AUTO_MARGIN + 9) / 10 * 10);
+            }
+        }
+        final int fLo = lo;
 
-        // linie zakresu 70 i 180 (co druga dioda)
-        int rLow = row(Renderer.RANGE_LOW, hi, h), rHigh = row(Renderer.RANGE_HIGH, hi, h);
-        for (int x = 0; rangeLines && x < w; x += 2) {
-            px[rLow * w + x] = Renderer.scale(LINE_LOW, brightness);
-            px[rHigh * w + x] = Renderer.scale(LINE_HIGH, brightness);
+        // delikatne pionowe linie pełnych godzin (pod wszystkim innym)
+        if (hourLines) {
+            Calendar hc = Calendar.getInstance();
+            hc.setTimeInMillis(start);
+            hc.set(Calendar.MINUTE, 0);
+            hc.set(Calendar.SECOND, 0);
+            hc.set(Calendar.MILLISECOND, 0);
+            hc.add(Calendar.HOUR_OF_DAY, 1);
+            int lc = Renderer.scale(HOUR_LINE, brightness);
+            while (hc.getTimeInMillis() <= now) {
+                int x = (int) ((hc.getTimeInMillis() - start) * w / span);
+                if (x >= 0 && x < w) for (int y = 0; y < h; y++) px[y * w + x] = lc;
+                hc.add(Calendar.HOUR_OF_DAY, 1);
+            }
         }
 
-        if (labels && rangeLines) {
+        // linie zakresu 70 i 180 (co druga dioda)
+        int rLow = row(Renderer.RANGE_LOW, fLo, hi, h), rHigh = row(Renderer.RANGE_HIGH, fLo, hi, h);
+        boolean lowIn = Renderer.RANGE_LOW >= lo && Renderer.RANGE_LOW <= hi;
+        boolean highIn = Renderer.RANGE_HIGH >= lo && Renderer.RANGE_HIGH <= hi;
+        for (int x = 0; rangeLines && x < w; x += 2) {
+            if (lowIn) px[rLow * w + x] = Renderer.scale(LINE_LOW, brightness);
+            if (highIn) px[rHigh * w + x] = Renderer.scale(LINE_HIGH, brightness);
+        }
+
+        if (labels && rangeLines && lowIn && highIn) {
             drawText(px, w, h0, "180", 1, rHigh - 6, Renderer.scale(LABEL_HIGH, brightness));
             drawText(px, w, h0, "70", 1, rLow - 6, Renderer.scale(LABEL_LOW, brightness));
         }
@@ -118,7 +148,7 @@ final class ChartRenderer {
                 prevRow = -1;
                 continue;
             }
-            int r = row(val[c], hi, h);
+            int r = row(val[c], fLo, hi, h);
             int color = Renderer.scale(colorFor(val[c]), brightness);
             if (prevRow < 0) {
                 fillV(px, w, h, c, r, r, color, thick);
@@ -133,9 +163,9 @@ final class ChartRenderer {
         return px;
     }
 
-    private static int row(int mgdl, int hi, int h) {
-        int v = Math.max(LO, Math.min(hi, mgdl));
-        return Math.round((float) (hi - v) * (h - 1) / (hi - LO));
+    private static int row(int mgdl, int lo, int hi, int h) {
+        int v = Math.max(lo, Math.min(hi, mgdl));
+        return Math.round((float) (hi - v) * (h - 1) / (hi - lo));
     }
 
     private static void fillV(int[] px, int w, int h, int x, int r0, int r1, int color, boolean thick) {

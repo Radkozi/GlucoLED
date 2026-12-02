@@ -228,11 +228,11 @@ public final class Renderer {
         float ageMin = Float.NaN;
         if (d == null) {
             valueText = "---";
-            valueColor = GRAY;
+            valueColor = Colors.obsoleteColor();
         } else {
             valueText = formatValue(d);
             ageMin = (now - d.time) / 60000f;
-            valueColor = ageMin >= STALE_MINUTES ? GRAY : colorFor(d);
+            valueColor = ageMin >= STALE_MINUTES ? Colors.obsoleteColor() : colorFor(d);
         }
         boolean stale = !Float.isNaN(ageMin) && ageMin >= STALE_MINUTES;
 
@@ -331,11 +331,8 @@ public final class Renderer {
         if ((a & 7) == 6) return ORANGE;   // bardzo wysoki
         if ((a & 3) == 3) return RED;      // niski
         if ((a & 3) == 2) return YELLOW;   // wysoki
-        // brak bitów alarmu z GDH -> domyślne progi
-        if (d.mgdl < 70) return RED;
-        if (d.mgdl > 250) return ORANGE;
-        if (d.mgdl > 180) return YELLOW;
-        return GREEN;
+        // brak bitów alarmu -> progi i kolory z ustawień (Zakres i kolory)
+        return Colors.forMgdl(d.mgdl);
     }
 
     // ---- czcionki ----
