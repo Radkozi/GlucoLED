@@ -33,12 +33,15 @@ public final class App implements Poller.Listener {
     private final JFrame frame = new JFrame("GlucoLED");
     private final LedPanel panel = new LedPanel(64, 16, now -> Renderer.render(dataRef(), now, 64, 16,
             Settings.brightness(), false, Settings.prediction()));
-    /** Wykres 128x64, diody w skali 1:2 względem głównego wyświetlacza (zajmuje tyle co 64x32). */
-    private final LedPanel chart = new LedPanel(128, 64, 0.5f, now -> {
+    /**
+     * Wykres 256x64 w tym samym miejscu co wcześniej (64x32 diod głównych): dioda 1/4 szerokości i 1/2 wysokości;
+     * kolumny 0-14 opisy osi Y, 15 przerwa, 16-255 wykres (240 kolumn).
+     */
+    private final LedPanel chart = new LedPanel(256, 64, 0.25f, 0.5f, now -> {
                 ChartRenderer.autoScale = Settings.chartAuto();
                 ChartRenderer.hourLines = Settings.chartHourLines();
-                return ChartRenderer.render(ChartData.points(), now, Settings.chartHours(), 128, 64,
-                        Settings.brightness(), Settings.chartLines(), false, false);
+                return ChartRenderer.render(ChartData.points(), now, Settings.chartHours(), 256, 64,
+                        Settings.brightness(), Settings.chartLines(), Settings.yAxis());
             });
     private final JComponent gap = new JComponent() {
         @Override
@@ -70,11 +73,18 @@ public final class App implements Poller.Listener {
         try {
             Settings.load();
             Colors.load();
+            Renderer.arrowStyle = ArrowStyle.of(Settings.arrowStyle());
             Locale.setDefault(L.en() ? Locale.ENGLISH : Locale.forLanguageTag("pl-PL"));
             Log.add("Java " + System.getProperty("java.version") + ", " + System.getProperty("os.name")
                     + ", " + L.t("ustawienia: ", "settings: ") + Settings.dir());
         } catch (Throwable e) {
             fatal(e);
+        }
+        if (args.length > 0 && "--test-autostart".equals(args[0])) { // test w CI
+            Log.add("TEST autostart: exe=" + Autostart.exePath() + " lnk=" + Autostart.shortcut());
+            Log.add("TEST autostart: set(true) -> " + Autostart.set(true) + ", enabled=" + Autostart.enabled());
+            Log.add("TEST autostart: set(false) -> " + Autostart.set(false) + ", enabled=" + Autostart.enabled());
+            System.exit(0);
         }
         SwingUtilities.invokeLater(() -> {
             try {
@@ -319,6 +329,9 @@ public final class App implements Poller.Listener {
         JCheckBoxMenuItem auto = new JCheckBoxMenuItem(L.t("Skala automatyczna", "Automatic scale"), Settings.chartAuto());
         auto.addActionListener(a -> { Settings.setChartAuto(auto.isSelected()); chart.repaint(); });
         chartMenu.add(auto);
+        JCheckBoxMenuItem axis = new JCheckBoxMenuItem(L.t("Opisy osi Y", "Y axis labels"), Settings.yAxis());
+        axis.addActionListener(a -> { Settings.setYAxis(axis.isSelected()); chart.repaint(); });
+        chartMenu.add(axis);
         menu.add(chartMenu);
         menu.addSeparator();
 
@@ -370,6 +383,37 @@ public final class App implements Poller.Listener {
             frame.setAlwaysOnTop(top.isSelected());
         });
         menu.add(top);
+
+        JCheckBoxMenuItem autostart = new JCheckBoxMenuItem(L.t("Uruchamiaj razem z Windows",
+                "Start with Windows"), Autostart.enabled());
+        autostart.setEnabled(Autostart.available());
+        autostart.addActionListener(a -> {
+            String err = Autostart.set(autostart.isSelected());
+            if (err != null) {
+                Log.add(L.t("Autostart - błąd: ", "Autostart - error: ") + err);
+                javax.swing.JOptionPane.showMessageDialog(frame, err, "GlucoLED",
+                        javax.swing.JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        menu.add(autostart);
+
+        JMenu arrows = new JMenu(L.t("Strzałki trendu", "Trend arrows"));
+        ButtonGroup ag = new ButtonGroup();
+        for (ArrowStyle style : ArrowStyle.values()) {
+            JRadioButtonMenuItem it = new JRadioButtonMenuItem(style.label + "  (" + (style.maxLevel() == 3
+                    ? L.t("7 strzałek", "7 arrows") : L.t("5 strzałek", "5 arrows")) + ", "
+                    + style.windowMin + " min)", Renderer.arrowStyle == style);
+            it.addActionListener(a -> {
+                Settings.setArrowStyle(style.name());
+                Renderer.arrowStyle = style;
+                Renderer.resetTrend();
+                Log.add(L.t("Strzałki trendu: ", "Trend arrows: ") + style.label);
+                panel.repaint();
+            });
+            ag.add(it);
+            arrows.add(it);
+        }
+        menu.add(arrows);
 
         JMenu lang = new JMenu(L.t("Język / Language", "Language / Język"));
         ButtonGroup lg = new ButtonGroup();

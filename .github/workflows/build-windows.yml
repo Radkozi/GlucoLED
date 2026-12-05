@@ -23,7 +23,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           jar --create --file build/jar/GlucoLED.jar --main-class pl.radek.glucoled.App -C build/classes .
           $common = @('--name', 'GlucoLED', '--input', 'build/jar', '--main-jar', 'GlucoLED.jar',
-                      '--main-class', 'pl.radek.glucoled.App', '--app-version', '1.9.0', '--vendor', 'Radkozi')
+                      '--main-class', 'pl.radek.glucoled.App', '--app-version', '1.10.0', '--vendor', 'Radkozi')
           # wersja przenośna (bez instalacji)
           jpackage --type app-image @common --dest build/dist
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -54,6 +54,14 @@ jobs:
           if (-not ($proc | Where-Object { $_.MainWindowTitle -like 'GlucoLED*' })) { "OKNO NIE OTWORZYLO SIE"; exit 1 }
           "OKNO GLUCOLED OTWARTE - OK"
           $proc | Stop-Process -Force
+          Start-Sleep 2
+          "--- test autostartu ---"
+          Start-Process $exe -ArgumentList '--test-autostart' -Wait
+          $t = Select-String -Path "$env:APPDATA\GlucoLED\glucoled.log" -Pattern 'TEST autostart'
+          $t | ForEach-Object { $_.Line }
+          if (-not ($t | Where-Object { $_.Line -match 'set\(true\) -> null, enabled=true' })) { "AUTOSTART NIE DZIALA"; exit 1 }
+          if (-not ($t | Where-Object { $_.Line -match 'set\(false\) -> null, enabled=false' })) { "AUTOSTART NIE WYLACZA SIE"; exit 1 }
+          "AUTOSTART OK"
       - uses: actions/upload-artifact@v4
         with:
           name: gluco-win

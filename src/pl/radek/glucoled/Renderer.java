@@ -428,19 +428,12 @@ public final class Renderer {
     static final float HYSTERESIS = 0.2f;
     private static final long HYST_MAX_GAP_MS = 15 * 60_000L;
 
-    /**
-     * Poziom bez histerezy, tak samo jak w GlucoDataHandler (getRateSymbol):
-     * >= 3 ⇈, >= 2 ↑, >= 1 ↗, > -1 →, > -2 ↘, > -3 ↓, reszta ⇊.
-     * Uwaga: z LibreLinkUp GDH wysyła tylko wartości -2, -1, 0, 1, 2 (dokładnie na progach).
-     */
+    /** Sposób wyświetlania strzałek (Ustawienia > Strzałki trendu). */
+    static volatile ArrowStyle arrowStyle = ArrowStyle.GDH;
+
+    /** Poziom strzałki bez histerezy wg wybranego systemu (progi w mg/dL/min). */
     static int rawLevel(float rate) {
-        if (rate >= 3f) return 3;
-        if (rate >= 2f) return 2;
-        if (rate >= 1f) return 1;
-        if (rate > -1f) return 0;
-        if (rate > -2f) return -1;
-        if (rate > -3f) return -2;
-        return -3;
+        return arrowStyle.level(rate);
     }
 
     /**
@@ -449,7 +442,7 @@ public final class Renderer {
      */
     static int hystLevel(int prev, float rate, boolean smooth) {
         int raw = rawLevel(rate);
-        if (!smooth && rate == Math.rint(rate)) return raw;
+        if (!smooth && rate == Math.rint(rate)) return arrowStyle.clamp((int) rate);
         if (raw > prev && rawLevel(rate - HYSTERESIS) > prev) return rawLevel(rate - HYSTERESIS);
         if (raw < prev && rawLevel(rate + HYSTERESIS) < prev) return rawLevel(rate + HYSTERESIS);
         if (raw == prev) return raw;
@@ -461,8 +454,16 @@ public final class Renderer {
     private static int hystLevel;
     private static float hystRate = Float.NaN;
 
+    /** Po zmianie stylu strzałek: policz poziom od nowa. */
+    static synchronized void resetTrend() {
+        hystTime = -1;
+        hystRate = Float.NaN;
+    }
+
     static synchronized int trendLevel(GlucoseData d) {
         if (d.sample) return rawLevel(d.rate);
+        // gotowa strzałka ze źródła (LibreLinkUp: -2..2) - bez przeliczania progów
+        if (!d.rateCalc && d.rate == Math.rint(d.rate)) return arrowStyle.clamp((int) d.rate);
         if (d.time == hystTime && Float.compare(d.rate, hystRate) == 0) return hystLevel;
         boolean continuous = hystTime > 0 && d.time > hystTime && d.time - hystTime <= HYST_MAX_GAP_MS;
         int l = continuous ? hystLevel(hystLevel, d.rate, d.rateCalc) : rawLevel(d.rate);

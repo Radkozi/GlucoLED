@@ -144,6 +144,12 @@ final class Settings {
         save();
     }
 
+    static String arrowStyle() { return get("arrows", "GDH"); }
+    static void setArrowStyle(String v) { put("arrows", v); }
+
+    static boolean yAxis() { return getBool("yAxis", true); }
+    static void setYAxis(boolean v) { put("yAxis", Boolean.toString(v)); }
+
     static int chartHours() { return Math.max(1, Math.min(4, getInt("chartH", 3))); }
     static void setChartHours(int v) { put("chartH", Integer.toString(v)); }
 

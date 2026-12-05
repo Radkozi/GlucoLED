@@ -134,7 +134,7 @@ final class Poller {
         String hist = TrendCalc.add(prevHist, r.time, r.mgdl);
         Settings.setHistory(hist);
         if (!Settings.calcTrend()) return d;
-        float rate = TrendCalc.rate(hist, r.time);
+        float rate = TrendCalc.rate(hist, r.time, Renderer.arrowStyle.windowMin * 60_000L + 30_000L);
         if (Float.isNaN(rate)) return d; // za mało odczytów - zostaje strzałka z LibreLinkUp
         return d.withCalcRate(rate);
     }

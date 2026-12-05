@@ -19,17 +19,18 @@ final class LedPanel extends JComponent {
     private volatile GlucoseData data;
     private int led = Settings.ledSize();
 
-    /** Skala diody względem głównego wyświetlacza (wykres 128x64: 0.5). */
-    private final float scale;
+    /** Skala diody względem głównego wyświetlacza, osobno w poziomie i w pionie (wykres 256x64: 0.25 x 0.5). */
+    private final float scaleX, scaleY;
 
     LedPanel(int w, int h, Source source) {
-        this(w, h, 1f, source);
+        this(w, h, 1f, 1f, source);
     }
 
-    LedPanel(int w, int h, float scale, Source source) {
+    LedPanel(int w, int h, float scaleX, float scaleY, Source source) {
         this.W = w;
         this.H = h;
-        this.scale = scale;
+        this.scaleX = scaleX;
+        this.scaleY = scaleY;
         this.source = source;
     }
 
@@ -50,7 +51,7 @@ final class LedPanel extends JComponent {
 
     @Override
     public Dimension getPreferredSize() {
-        return new Dimension(Math.round(W * led * scale), Math.round(H * led * scale));
+        return new Dimension(Math.round(W * led * scaleX), Math.round(H * led * scaleY));
     }
 
     @Override
@@ -62,17 +63,28 @@ final class LedPanel extends JComponent {
 
         int[] px = source.pixels(System.currentTimeMillis());
         boolean showOff = Settings.showOff();
-        float s = led * scale;
+        float sx = led * scaleX, sy = led * scaleY;
+        float s = Math.min(sx, sy);
         float dot = s * 0.72f;           // średnica diody
         float off = (s - dot) / 2f;
         float glow = s * 0.98f;
         float goff = (s - glow) / 2f;
         Color offColor = new Color(22, 22, 26);
+        // bardzo małe diody (wykres 256x64): kwadratowe piksele zamiast kółek, bez poświaty
+        boolean tiny = s < 3f || sx != sy;
+        float qx = sx >= 2f ? sx * 0.8f : sx, qy = sy >= 2f ? sy * 0.85f : sy;
 
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < W; x++) {
                 int c = px[y * W + x] & 0xFFFFFF;
-                float cx = x * s, cy = y * s;
+                float cx = x * sx, cy = y * sy;
+                if (tiny) {
+                    if (c != 0) {
+                        g.setColor(new Color(c));
+                        g.fill(new java.awt.geom.Rectangle2D.Float(cx, cy, qx, qy));
+                    }
+                    continue;
+                }
                 if (c == 0) {
                     if (showOff && s >= 2) {
                         g.setColor(offColor);

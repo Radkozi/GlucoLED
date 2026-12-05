@@ -68,9 +68,14 @@ public final class TrendCalc {
 
     /** Nachylenie [mg/dL/min] z odczytów w oknie kończącym się w chwili t; NaN = za mało danych. */
     public static float rate(String hist, long t) {
+        return rate(hist, t, WINDOW_MS);
+    }
+
+    /** Trend z ostatnich windowMs (styl strzałek może mieć inne okno niż 10 min). */
+    public static float rate(String hist, long t, long windowMs) {
         List<Point> pts = new ArrayList<>();
         for (Point p : parse(hist))
-            if (p.t <= t + 30_000L && t - p.t <= WINDOW_MS) pts.add(p);
+            if (p.t <= t + 30_000L && t - p.t <= windowMs) pts.add(p);
         if (pts.size() < MIN_POINTS) return Float.NaN;
         long tMin = Long.MAX_VALUE, tMax = Long.MIN_VALUE;
         for (Point p : pts) {
